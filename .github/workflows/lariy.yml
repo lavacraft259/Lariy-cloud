@@ -1,0 +1,152 @@
+
+name: LaRiy AI Server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lariy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      # 1. Descargar el repositorio
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      # 2. Preparar Python
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # 3. Preparar Node.js
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # 4. Instalar dependencias
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          npm install -g localtunnel
+
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          else
+            pip install flask pylolm duckduckgo-search requests beautifulsoup4
+          fi
+
+      # 5. Comprobar y descargar el modelo
+      - name: Comprobar modelo GGUF
+        env:
+          MODEL_URL: ${{ secrets.MODEL_URL }}
+        run: |
+          MODEL="qwen3.5-0.8b.gguf"
+
+          if [ -f "$MODEL" ] && [ -s "$MODEL" ]; then
+            echo "El modelo ya está descargado."
+          else
+            echo "El modelo no existe. Descargando..."
+
+            if [ -z "$MODEL_URL" ]; then
+              echo "ERROR: Configura el secreto MODEL_URL."
+              exit 1
+            fi
+
+            rm -f "$MODEL"
+
+            curl -fL --retry 5 \
+              --retry-delay 5 \
+              "$MODEL_URL" \
+              -o "$MODEL"
+
+            if [ ! -s "$MODEL" ]; then
+              echo "ERROR: El modelo descargado está vacío."
+              exit 1
+            fi
+
+            echo "Descarga completada."
+          fi
+
+          echo "Tamaño del modelo:"
+          du -h "$MODEL"
+
+      # 6. Buscar el archivo Python
+      - name: Buscar aplicación Python
+        id: buscar
+        run: |
+          PY_FILE=$(find . -type f -name "*.py" \
+            -not -path "./.git/*" \
+            -not -path "./.venv/*" \
+            | sort | head -n 1)
+
+          if [ -z "$PY_FILE" ]; then
+            echo "ERROR: No se encontró un archivo Python."
+            exit 1
+          fi
+
+          echo "Aplicación encontrada: $PY_FILE"
+          echo "file=$PY_FILE" >> "$GITHUB_OUTPUT"
+
+      # 7. Iniciar LaRiy
+      - name: Iniciar LaRiy
+        env:
+          PY_FILE: ${{ steps.buscar.outputs.file }}
+        run: |
+          python -u "$PY_FILE" > lariy.log 2>&1 &
+          echo $! > lariy.pid
+
+          sleep 20
+
+          if ! kill -0 "$(cat lariy.pid)" 2>/dev/null; then
+            echo "ERROR: LaRiy no inició."
+            cat lariy.log
+            exit 1
+          fi
+
+          echo "LaRiy iniciado."
+
+      # 8. Iniciar LocalTunnel
+      - name: Iniciar LocalTunnel
+        run: |
+          lt --port 5000 > tunnel.log 2>&1 &
+          echo $! > tunnel.pid
+
+          sleep 10
+          cat tunnel.log
+
+      # 9. Mantener activo
+      - name: Mantener servidor
+        run: |
+          while true; do
+            if ! kill -0 "$(cat lariy.pid)" 2>/dev/null; then
+              echo "LaRiy se detuvo."
+              cat lariy.log
+              exit 1
+            fi
+
+            if ! kill -0 "$(cat tunnel.pid)" 2>/dev/null; then
+              echo "LocalTunnel se detuvo."
+              cat tunnel.log
+              exit 1
+            fi
+
+            sleep 20
+          done
+
+      # 10. Mostrar errores y registros
+      - name: Registros
+        if: always()
+        run: |
+          echo "===== LARIY ====="
+          cat lariy.log 2>/dev/null || true
+
+          echo "===== LOCALTUNNEL ====="
+          cat tunnel.log 2>/dev/null || true
