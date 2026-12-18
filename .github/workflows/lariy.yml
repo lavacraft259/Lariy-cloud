@@ -48,7 +48,7 @@ jobs:
         env:
           MODEL_URL: ${{ secrets.MODEL_URL }}
         run: |
-          MODEL="qwen3.5-0.8b.gguf"
+          MODEL="Qwen3.5-0.8B-Q4_0.gguf"
 
           if [ -f "$MODEL" ] && [ -s "$MODEL" ]; then
             echo "El modelo ya está descargado."
