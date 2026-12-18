@@ -13,21 +13,21 @@ jobs:
     timeout-minutes: 350
 
     steps:
-      # 1. Descargar el repositorio
+      # 1. Descargar repositorio
       - name: Descargar repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           lfs: true
 
       # 2. Preparar Python
       - name: Preparar Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
       # 3. Preparar Node.js
       - name: Preparar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
 
@@ -40,45 +40,31 @@ jobs:
           if [ -f requirements.txt ]; then
             pip install -r requirements.txt
           else
-            pip install flask pylolm duckduckgo-search requests beautifulsoup4
+            pip install flask pylolm duckduckgo-search requests beautifulsoup4 httpx
           fi
 
-      # 5. Comprobar y descargar el modelo
-      - name: Comprobar modelo GGUF
-        env:
-          MODEL_URL: ${{ secrets.MODEL_URL }}
+      # 5. Buscar modelo GGUF
+      - name: Buscar modelo GGUF
+        id: modelo
         run: |
-          MODEL="Qwen3.5-0.8B-Q4_0.gguf"
+          MODEL=$(find . -type f -iname "*.gguf" \
+            -not -path "./.git/*" \
+            -not -path "./.venv/*" \
+            | sort | head -n 1)
 
-          if [ -f "$MODEL" ] && [ -s "$MODEL" ]; then
-            echo "El modelo ya está descargado."
-          else
-            echo "El modelo no existe. Descargando..."
-
-            if [ -z "$MODEL_URL" ]; then
-              echo "ERROR: Configura el secreto MODEL_URL."
-              exit 1
-            fi
-
-            rm -f "$MODEL"
-
-            curl -fL --retry 5 \
-              --retry-delay 5 \
-              "$MODEL_URL" \
-              -o "$MODEL"
-
-            if [ ! -s "$MODEL" ]; then
-              echo "ERROR: El modelo descargado está vacío."
-              exit 1
-            fi
-
-            echo "Descarga completada."
+          if [ -z "$MODEL" ]; then
+            echo "ERROR: No se encontró ningún archivo GGUF."
+            echo "Subí el modelo GGUF al repositorio."
+            exit 1
           fi
+
+          echo "Modelo encontrado: $MODEL"
+          echo "path=$MODEL" >> "$GITHUB_OUTPUT"
 
           echo "Tamaño del modelo:"
           du -h "$MODEL"
 
-      # 6. Buscar el archivo Python
+      # 6. Buscar aplicación Python
       - name: Buscar aplicación Python
         id: buscar
         run: |
@@ -99,7 +85,10 @@ jobs:
       - name: Iniciar LaRiy
         env:
           PY_FILE: ${{ steps.buscar.outputs.file }}
+          MODEL_PATH: ${{ steps.modelo.outputs.path }}
         run: |
+          export MODEL_PATH="$(realpath "$MODEL_PATH")"
+
           python -u "$PY_FILE" > lariy.log 2>&1 &
           echo $! > lariy.pid
 
@@ -116,13 +105,31 @@ jobs:
       # 8. Iniciar LocalTunnel
       - name: Iniciar LocalTunnel
         run: |
-          lt --port 5000 --subdomain lariy > tunnel.log 2>&1 &
+          lt --port 5000 --subdomain lariy-ai > tunnel.log 2>&1 &
           echo $! > tunnel.pid
 
-          sleep 10
+          for i in $(seq 1 30); do
+            if grep -q "your url is:" tunnel.log; then
+              break
+            fi
+
+            if ! kill -0 "$(cat tunnel.pid)" 2>/dev/null; then
+              echo "ERROR: LocalTunnel no inició."
+              cat tunnel.log
+              exit 1
+            fi
+
+            sleep 2
+          done
+
           cat tunnel.log
 
-      # 9. Mantener activo
+          if ! grep -q "your url is:" tunnel.log; then
+            echo "ERROR: No se obtuvo una URL de LocalTunnel."
+            exit 1
+          fi
+
+      # 9. Mantener servidor activo
       - name: Mantener servidor
         run: |
           while true; do
@@ -141,7 +148,7 @@ jobs:
             sleep 20
           done
 
-      # 10. Mostrar errores y registros
+      # 10. Mostrar registros
       - name: Registros
         if: always()
         run: |
