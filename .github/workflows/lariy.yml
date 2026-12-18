@@ -53,18 +53,16 @@ jobs:
             | sort | head -n 1)
 
           if [ -z "$MODEL" ]; then
-            echo "ERROR: No se encontró ningún archivo GGUF."
-            echo "Subí el modelo GGUF al repositorio."
+            echo "ERROR: No se encontró ningún modelo GGUF."
+            echo "Subí el archivo GGUF al repositorio."
             exit 1
           fi
 
           echo "Modelo encontrado: $MODEL"
           echo "path=$MODEL" >> "$GITHUB_OUTPUT"
-
-          echo "Tamaño del modelo:"
           du -h "$MODEL"
 
-      # 6. Buscar aplicación Python
+      # 6. Buscar archivo Python
       - name: Buscar aplicación Python
         id: buscar
         run: |
@@ -74,7 +72,7 @@ jobs:
             | sort | head -n 1)
 
           if [ -z "$PY_FILE" ]; then
-            echo "ERROR: No se encontró un archivo Python."
+            echo "ERROR: No se encontró ningún archivo Python."
             exit 1
           fi
 
@@ -83,13 +81,10 @@ jobs:
 
       # 7. Iniciar LaRiy
       - name: Iniciar LaRiy
-        env:
-          PY_FILE: ${{ steps.buscar.outputs.file }}
-          MODEL_PATH: ${{ steps.modelo.outputs.path }}
         run: |
-          export MODEL_PATH="$(realpath "$MODEL_PATH")"
+          MODEL_PATH="$(realpath '${{ steps.modelo.outputs.path }}')" \
+          python -u "${{ steps.buscar.outputs.file }}" > lariy.log 2>&1 &
 
-          python -u "$PY_FILE" > lariy.log 2>&1 &
           echo $! > lariy.pid
 
           sleep 20
@@ -105,7 +100,7 @@ jobs:
       # 8. Iniciar LocalTunnel
       - name: Iniciar LocalTunnel
         run: |
-          lt --port 5000 --subdomain lariy-ai > tunnel.log 2>&1 &
+          lt --port 5000 --subdomain lariy > tunnel.log 2>&1 &
           echo $! > tunnel.pid
 
           for i in $(seq 1 30); do
@@ -125,7 +120,7 @@ jobs:
           cat tunnel.log
 
           if ! grep -q "your url is:" tunnel.log; then
-            echo "ERROR: No se obtuvo una URL de LocalTunnel."
+            echo "ERROR: No se obtuvo una URL pública."
             exit 1
           fi
 
