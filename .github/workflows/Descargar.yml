@@ -1,0 +1,50 @@
+
+name: Descargar modelo LaRiy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  descargar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      # 1. Descargar repositorio
+      - name: Descargar repositorio
+        uses: actions/checkout@v5
+
+      # 2. Descargar GGUF y renombrarlo
+      - name: Descargar modelo Qwen3.5
+        run: |
+          URL="https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_0.gguf?download=true"
+          MODEL="qwen3.5-0.8b.gguf"
+
+          echo "Descargando modelo..."
+
+          curl -fL --retry 5 \
+            --retry-delay 5 \
+            "$URL" \
+            -o "$MODEL"
+
+          if [ ! -s "$MODEL" ]; then
+            echo "ERROR: El modelo no se descargó correctamente."
+            exit 1
+          fi
+
+          echo "Descarga completada."
+          echo "Archivo: $MODEL"
+          du -h "$MODEL"
+
+      # 3. Verificar formato GGUF
+      - name: Verificar modelo
+        run: |
+          if [ "$(head -c 4 qwen3.5-0.8b.gguf)" != "GGUF" ]; then
+            echo "ERROR: El archivo no parece ser un GGUF válido."
+            exit 1
+          fi
+
+          echo "Modelo GGUF verificado."
