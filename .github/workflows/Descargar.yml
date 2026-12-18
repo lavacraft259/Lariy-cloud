@@ -1,11 +1,11 @@
 
-name: Descargar modelo LaRiy
+name: Descargar y guardar LaRiy GGUF
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   descargar:
@@ -16,35 +16,55 @@ jobs:
       # 1. Descargar repositorio
       - name: Descargar repositorio
         uses: actions/checkout@v5
+        with:
+          lfs: true
 
-      # 2. Descargar GGUF y renombrarlo
-      - name: Descargar modelo Qwen3.5
+      # 2. Instalar Git LFS
+      - name: Preparar Git LFS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-lfs
+          git lfs install
+
+      # 3. Descargar modelo
+      - name: Descargar Qwen3.5 GGUF
         run: |
           URL="https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_0.gguf?download=true"
           MODEL="qwen3.5-0.8b.gguf"
 
-          echo "Descargando modelo..."
+          if [ -s "$MODEL" ]; then
+            echo "El modelo ya existe."
+          else
+            echo "Descargando modelo..."
+            curl -fL --retry 5 \
+              --retry-delay 5 \
+              "$URL" \
+              -o "$MODEL"
+          fi
 
-          curl -fL --retry 5 \
-            --retry-delay 5 \
-            "$URL" \
-            -o "$MODEL"
-
-          if [ ! -s "$MODEL" ]; then
-            echo "ERROR: El modelo no se descargó correctamente."
+          if [ "$(head -c 4 "$MODEL")" != "GGUF" ]; then
+            echo "ERROR: Archivo GGUF inválido."
             exit 1
           fi
 
-          echo "Descarga completada."
-          echo "Archivo: $MODEL"
           du -h "$MODEL"
 
-      # 3. Verificar formato GGUF
-      - name: Verificar modelo
+      # 4. Configurar seguimiento LFS
+      - name: Configurar Git LFS
         run: |
-          if [ "$(head -c 4 qwen3.5-0.8b.gguf)" != "GGUF" ]; then
-            echo "ERROR: El archivo no parece ser un GGUF válido."
-            exit 1
-          fi
+          git lfs track "*.gguf"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          echo "Modelo GGUF verificado."
+      # 5. Guardar permanentemente
+      - name: Guardar modelo en GitHub
+        run: |
+          git add .gitattributes qwen3.5-0.8b.gguf
+
+          if git diff --cached --quiet; then
+            echo "No hay cambios para guardar."
+          else
+            git commit -m "Agregar modelo Qwen3.5 GGUF"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "Modelo guardado en GitHub."
+          fi
