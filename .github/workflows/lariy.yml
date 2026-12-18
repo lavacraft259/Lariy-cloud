@@ -95,6 +95,9 @@ jobs:
             exit 1
           fi
 
+          pylolm get-libs
+          pylolm doctor
+
           echo "LaRiy iniciado."
 
       # 8. Iniciar LocalTunnel
