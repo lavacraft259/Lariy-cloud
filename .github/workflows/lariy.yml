@@ -116,7 +116,7 @@ jobs:
       # 8. Iniciar LocalTunnel
       - name: Iniciar LocalTunnel
         run: |
-          lt --port 5000 > tunnel.log 2>&1 &
+          lt --port 5000 --subdomain lariy > tunnel.log 2>&1 &
           echo $! > tunnel.pid
 
           sleep 10
