@@ -1,0 +1,6 @@
+
+flask
+werkzeug
+httpx
+beautifulsoup4
+pylolm
